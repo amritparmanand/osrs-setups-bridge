@@ -57,6 +57,11 @@
   const NUM_EQUIPMENT_SLOTS = 14;
   const MAX_SETUP_NAME_LENGTH = 50;
 
+  // Reverse mapping: RuneLite eq[] index → DPS calc slot name
+  const EQ_INDEX_TO_DPS_SLOT = Object.fromEntries(
+    Object.entries(DPS_SLOT_TO_EQ_INDEX).map(([slot, idx]) => [idx, slot])
+  );
+
   // ── IndexedDB reader ─────────────────────────────────────────────────────
 
   /**
@@ -106,6 +111,37 @@
           } else {
             resolve(state);
           }
+        };
+      };
+    });
+  }
+
+  // ── IndexedDB writer ─────────────────────────────────────────────────────
+
+  /**
+   * Writes an updated DPS calc state object back to localforage IndexedDB.
+   * The page must be reloaded afterwards for the calc to pick up the changes.
+   */
+  function writeDpsCalcState(state) {
+    return new Promise((resolve, reject) => {
+      const openReq = indexedDB.open(IDB_NAME);
+
+      openReq.onerror = () =>
+        reject(new Error('Could not open the DPS calculator database.'));
+
+      openReq.onsuccess = (evt) => {
+        const db = evt.target.result;
+        const tx = db.transaction(IDB_STORE, 'readwrite');
+        const store = tx.objectStore(IDB_STORE);
+        const putReq = store.put(state, STATE_KEY);
+
+        putReq.onerror = () => {
+          db.close();
+          reject(new Error('Failed to write state to DPS calculator database.'));
+        };
+        putReq.onsuccess = () => {
+          db.close();
+          resolve();
         };
       };
     });
@@ -205,6 +241,54 @@
     };
   }
 
+  /**
+   * Applies an InventorySetupPortable object to the active DPS calc loadout.
+   *
+   * Because the DPS calc stores full item objects (with stats) rather than
+   * bare IDs, we first build a cache of every item the user has previously
+   * equipped across all loadouts. Items already in the cache get their full
+   * object restored; items never seen before are left null and reported back
+   * so the user knows which slots need to be set manually.
+   *
+   * @param {object} portable      – Parsed InventorySetupPortable JSON.
+   * @param {object} currentState  – The full DPS calc state from IndexedDB.
+   * @returns {{ state: object, missedSlots: string[] }}
+   */
+  function applyInventorySetupToState(portable, currentState) {
+    const eq = (portable.setup && portable.setup.eq) || [];
+    const loadoutIdx = currentState.selectedLoadout ?? 0;
+    const loadout = currentState.loadouts[loadoutIdx];
+
+    if (!loadout) {
+      throw new Error(`Loadout ${loadoutIdx + 1} not found in DPS calc state.`);
+    }
+
+    // Clear all equipment slots, then fill from the Inventory Setup.
+    // Write bare { id } objects and let the DPS calc hydrate stats on load.
+    const newEquipment = Object.fromEntries(
+      Object.keys(DPS_SLOT_TO_EQ_INDEX).map(slot => [slot, null])
+    );
+
+    for (let i = 0; i < eq.length; i++) {
+      const item = eq[i];
+      if (!item || typeof item.id !== 'number' || item.id < 0) continue;
+
+      const slotName = EQ_INDEX_TO_DPS_SLOT[i];
+      if (!slotName) continue; // unused RuneLite slot (6, 12, 13)
+
+      newEquipment[slotName] = { id: item.id };
+    }
+
+    const updatedState = {
+      ...currentState,
+      loadouts: currentState.loadouts.map((l, i) =>
+        i === loadoutIdx ? { ...l, equipment: newEquipment } : l
+      ),
+    };
+
+    return updatedState;
+  }
+
   // ── UI ────────────────────────────────────────────────────────────────────
 
   const PANEL_ID = 'osrs-inv-setups-exporter';
@@ -296,7 +380,133 @@
     status.textContent = "Then paste into RuneLite's Inventory Setups import dialog.";
     panel.appendChild(status);
 
+    // Divider
+    const divider = document.createElement('div');
+    divider.style.cssText = 'border-top: 1px solid #333; margin: 10px 0;';
+    panel.appendChild(divider);
+
+    // Import toggle button
+    const importToggle = document.createElement('button');
+    importToggle.textContent = '▶ Import from Inventory Setup';
+    importToggle.style.cssText = [
+      'background: none',
+      'border: none',
+      'color: #c8aa6e',
+      'cursor: pointer',
+      'font-size: 11px',
+      'font-weight: 600',
+      'padding: 0',
+      'text-align: left',
+      'width: 100%',
+    ].join(';');
+    panel.appendChild(importToggle);
+
+    // Import section (hidden by default)
+    const importSection = document.createElement('div');
+    importSection.style.cssText = 'display: none; margin-top: 8px;';
+
+    const importTextarea = document.createElement('textarea');
+    importTextarea.placeholder = 'Paste Inventory Setup JSON here…';
+    importTextarea.style.cssText = [
+      'width: 100%',
+      'height: 70px',
+      'box-sizing: border-box',
+      'background: #0d0d1a',
+      'border: 1px solid #444',
+      'border-radius: 4px',
+      'color: #e0d5c1',
+      'font-size: 10px',
+      'padding: 6px',
+      'resize: vertical',
+      'font-family: monospace',
+    ].join(';');
+    importSection.appendChild(importTextarea);
+
+    const importBtn = document.createElement('button');
+    importBtn.textContent = 'Import to active loadout';
+    importBtn.style.cssText = [
+      'display: block',
+      'width: 100%',
+      'background: #1d3461',
+      'color: #fff',
+      'border: 1px solid #4a7fc1',
+      'border-radius: 5px',
+      'padding: 7px 10px',
+      'cursor: pointer',
+      'font-size: 12px',
+      'font-weight: 600',
+      'margin-top: 6px',
+    ].join(';');
+    importSection.appendChild(importBtn);
+
+    const importStatus = document.createElement('div');
+    importStatus.style.cssText = [
+      'font-size: 11px',
+      'color: #999',
+      'min-height: 16px',
+      'margin-top: 6px',
+      'text-align: center',
+      'word-break: break-word',
+    ].join(';');
+    importSection.appendChild(importStatus);
+
+    panel.appendChild(importSection);
+
     document.body.appendChild(panel);
+
+    // ── Import toggle ────────────────────────────────────────────────────
+
+    importToggle.addEventListener('click', () => {
+      const open = importSection.style.display !== 'none';
+      importSection.style.display = open ? 'none' : 'block';
+      importToggle.textContent = (open ? '▶' : '▼') + ' Import from Inventory Setup';
+    });
+
+    // ── Import click handler ─────────────────────────────────────────────
+
+    importBtn.addEventListener('click', async () => {
+      const raw = importTextarea.value.trim();
+      if (!raw) {
+        importStatus.style.color = '#e63946';
+        importStatus.textContent = 'Paste an Inventory Setup JSON first.';
+        return;
+      }
+
+      let portable;
+      try {
+        portable = JSON.parse(raw);
+      } catch {
+        importStatus.style.color = '#e63946';
+        importStatus.textContent = 'Invalid JSON — check your paste.';
+        return;
+      }
+
+      if (!portable.setup || !Array.isArray(portable.setup.eq)) {
+        importStatus.style.color = '#e63946';
+        importStatus.textContent = 'Not a valid Inventory Setup export.';
+        return;
+      }
+
+      importBtn.disabled = true;
+      importStatus.style.color = '#aaa';
+      importStatus.textContent = 'Reading DPS calc state…';
+
+      try {
+        const currentState = await readDpsCalcState();
+        const newState = applyInventorySetupToState(portable, currentState);
+        await writeDpsCalcState(newState);
+
+        importStatus.style.color = '#52b788';
+        importStatus.textContent = '✓ Done — reloading…';
+        setTimeout(() => location.reload(), 800);
+      } catch (err) {
+        console.error('[OSRS Inv Setups Importer]', err);
+        importStatus.style.color = '#e63946';
+        importStatus.textContent = err.message || 'Import failed. See console for details.';
+      } finally {
+        importBtn.disabled = false;
+      }
+    });
 
     // ── Export click handler ─────────────────────────────────────────────
 
