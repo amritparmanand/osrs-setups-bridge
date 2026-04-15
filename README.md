@@ -1,19 +1,29 @@
-# OSRS DPS Calc → Inventory Setups
+# OSRS DPS Calc ↔ Inventory Setups
 
-A Chrome extension that exports gear loadouts from the [OSRS Wiki DPS Calculator](https://tools.runescape.wiki/osrs-dps) directly into RuneLite's [Inventory Setups](https://github.com/dillydill123/inventory-setups) plugin.
+A Chrome extension that syncs gear loadouts between the [OSRS Wiki DPS Calculator](https://tools.runescape.wiki/osrs-dps) and RuneLite's [Inventory Setups](https://github.com/dillydill123/inventory-setups) plugin — in both directions.
 
 ## How it works
 
-The DPS calculator saves its state to the browser's IndexedDB via [localforage](https://localforage.github.io/localForage/). The extension reads that state, maps each equipment slot to the corresponding RuneLite WORN container index, and serialises the result as an `InventorySetupPortable` JSON object — the exact format that the Inventory Setups plugin's import dialog accepts.
+The DPS calculator saves its state to the browser's IndexedDB via [localforage](https://localforage.github.io/localForage/). The extension reads and writes that state directly, mapping each equipment slot to the corresponding RuneLite WORN container index (and back), converting between the DPS calc's named-slot format and the `InventorySetupPortable` JSON that the Inventory Setups plugin imports and exports.
 
 ## Usage
 
-1. Open the [OSRS Wiki DPS Calculator](https://tools.runescape.wiki/osrs-dps)
-2. Equip your gear in the calculator
-3. Click **"Copy loadout to clipboard"** in the panel that appears in the bottom-right corner
-4. In RuneLite, open **Inventory Setups** → click the green **import** button → **Import setup…** → paste
+Open the [OSRS Wiki DPS Calculator](https://tools.runescape.wiki/osrs-dps). A panel appears in the bottom-right corner with two sections.
 
-> **Note:** Only your equipped gear (weapon, armour, jewellery, ammo) is transferred. The inventory portion of the setup will be empty on import.
+### Export: DPS Calc → Inventory Setups
+
+1. Equip your gear in the calculator
+2. Click **"Copy loadout to clipboard"**
+3. In RuneLite, open **Inventory Setups** → click the green **import** button → **Import setup…** → paste
+
+### Import: Inventory Setups → DPS Calc
+
+1. In RuneLite, right-click a setup → **Export** → copy the JSON
+2. Click **▶ Import from Inventory Setup** in the panel to expand it
+3. Paste the JSON into the text box and click **Import to active loadout**
+4. The page reloads automatically with the gear applied to the active loadout
+
+> **Note:** Only equipped gear (weapon, armour, jewellery, ammo) is transferred in either direction. The inventory portion of a setup is not carried over.
 
 ## Development
 
@@ -120,8 +130,7 @@ After making changes to files in `src/`, re-run `npm run build` and click the re
 
 ## Roadmap
 
-- [ ] Import a RuneLite Inventory Setup into the DPS calculator (reverse direction)
-- [ ] Loadout selector UI (choose which of the 4 loadouts to export)
+- [ ] Loadout selector UI (choose which of the 4 loadouts to export/import)
 - [ ] Carry over spell / prayer selection where applicable
 
 ## Related projects
