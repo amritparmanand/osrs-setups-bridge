@@ -1,0 +1,37 @@
+node_modules/
+dist/
+extension.zip
+.DS_Store
+
+# Logs
+npm-debug.log*
+yarn-debug.log*
+yarn-error.log*
+
+# OS-specific files
+Thumbs.db
+
+# IDE-specific files
+.vscode/
+.idea/
+*.iml
+.github/
+
+# Environment variables
+.env
+.env.local
+.env.*.local
+
+# Local Extension crx/etc
+*.crx
+*.pem
+*.zip
+
+# Miscellaneous
+*.log
+*.tmp
+*.swp
+*.swo
+*.bak
+*.orig
+*.rej
