@@ -165,15 +165,68 @@
   }
 
   /**
+   * Scrapes the rendered DPS stat values from the results table for the given
+   * loadout column. Returns a formatted notes string, or null if no stats are
+   * visible yet (e.g. spinner still showing, or no monster selected).
+   *
+   * @param {number} loadoutIndex – 0-based loadout column index.
+   * @returns {string|null}
+   */
+  function scrapeDpsStats(loadoutIndex) {
+    // Row labels as rendered by PlayerVsNPCResultsTable → mapped to short labels.
+    const wantedRows = {
+      'Max hit':  'Max hit',
+      'DPS':      'DPS',
+      'Accuracy': 'Accuracy',
+      'Avg. TTK': 'TTK',
+    };
+
+    const results = {};
+
+    // Each stat is rendered as a <tr> whose first <th> is the label and whose
+    // subsequent <th> cells are per-loadout values (column = loadoutIndex + 1).
+    for (const row of document.querySelectorAll('tbody tr')) {
+      const cells = row.querySelectorAll('th');
+      if (cells.length < 2) continue;
+
+      const label = cells[0].textContent.trim();
+      if (!wantedRows[label] || results[label]) continue; // skip unknown / already captured
+
+      const valueCell = cells[loadoutIndex + 1];
+      if (!valueCell) continue;
+
+      const text = valueCell.textContent.trim();
+      // Skip spinner output or placeholder dashes
+      if (!text || text === '---' || text === '-----' || text.includes('\u2022')) continue;
+
+      results[label] = text;
+    }
+
+    if (Object.keys(results).length === 0) return null;
+
+    // Try to grab the monster name from the page heading.
+    const monsterEl = document.querySelector('[data-testid="npc-name"], .npc-name, h2.monster-name');
+    const monsterName = monsterEl ? monsterEl.textContent.trim() : null;
+
+    const statLine = Object.entries(wantedRows)
+      .filter(([label]) => results[label])
+      .map(([label, short]) => `${short}: ${results[label]}`)
+      .join(' | ');
+
+    return monsterName ? `vs ${monsterName} — ${statLine}` : statLine;
+  }
+
+  /**
    * Converts a DPS calculator loadout to the InventorySetupPortable JSON
    * structure that RuneLite's Inventory Setups plugin can import.
    *
    * @param {object} dpsState  – The full state object read from localforage.
    * @param {number} [loadoutIndex]  – Which loadout to convert; defaults to
    *                                   the currently-selected loadout.
+   * @param {string|null} [notes]  – Optional notes string (e.g. scraped DPS stats).
    * @returns {object} Ready-to-serialise InventorySetupPortable object.
    */
-  function convertToInventorySetup(dpsState, loadoutIndex) {
+  function convertToInventorySetup(dpsState, loadoutIndex, notes = null) {
     const idx = loadoutIndex !== undefined
       ? loadoutIndex
       : (dpsState.selectedLoadout ?? 0);
@@ -222,7 +275,7 @@
       qv: null,
       afi: null,
       name,
-      notes: null,
+      notes,
       hc: { value: -16711936, falpha: 0.0 }, // Green (#00FF00) – plugin default highlight
       hd: null,
       dc: null,
@@ -517,7 +570,9 @@
 
       try {
         const state = await readDpsCalcState();
-        const portable = convertToInventorySetup(state);
+        const loadoutIdx = state.selectedLoadout ?? 0;
+        const notes = scrapeDpsStats(loadoutIdx);
+        const portable = convertToInventorySetup(state, undefined, notes);
         const json = JSON.stringify(portable);
 
         await navigator.clipboard.writeText(json);

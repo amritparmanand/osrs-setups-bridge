@@ -24,6 +24,8 @@ Open the [OSRS Wiki DPS Calculator](https://tools.runescape.wiki/osrs-dps). A pa
 4. The page reloads automatically with the gear applied to the active loadout
 
 > **Note:** Only equipped gear (weapon, armour, jewellery, ammo) is transferred in either direction. The inventory portion of a setup is not carried over.
+>
+> When exporting, if a monster is loaded in the calculator and results are visible, the setup's **notes field** is automatically populated with the key stats for that loadout (max hit, DPS, accuracy, avg. TTK). These appear in the Inventory Setups plugin when you view the setup's notes.
 
 ## Development
 
