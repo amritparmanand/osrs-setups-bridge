@@ -30,4 +30,11 @@
       "run_at": "document_idle"
     }
   ]
+  ,
+  "browser_specific_settings": {
+    "gecko": {
+      "id": "osrs-setups-bridge@local",
+      "strict_min_version": "109.0"
+    }
+  }
 }

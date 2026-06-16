@@ -31,12 +31,12 @@
   //    5   │ SHIELD
   //    6   │ (unused)
   //    7   │ LEGS
-  //    8   │ GLOVES (hands)
-  //    9   │ BOOTS (feet)
-  //   10   │ RING
-  //   11   │ AMMO
-  //   12   │ (unused)
-  //   13   │ (unused)
+  //    8   │ HAIR (unused for this extension)
+  //    9   │ GLOVES (hands)
+  //   10   │ BOOTS (feet)
+  //   11   │ JAW (unused)
+  //   12   │ RING
+  //   13   │ AMMO
   const DPS_SLOT_TO_EQ_INDEX = {
     head: 0,
     cape: 1,
@@ -46,10 +46,10 @@
     shield: 5,
     // index 6 intentionally left empty
     legs: 7,
-    hands: 8,
-    feet: 9,
-    ring: 10,
-    ammo: 11,
+    hands: 9,
+    feet: 10,
+    ring: 12,
+    ammo: 13,
     // indices 12-13 intentionally left empty
   };
 
@@ -421,6 +421,8 @@
     exportBtn.addEventListener('mouseleave', () => { exportBtn.style.background = '#2d6a4f'; });
     panel.appendChild(exportBtn);
 
+    // (Preview JSON removed in production mode)
+
     // Status / hint text
     const status = document.createElement('div');
     status.style.cssText = [
@@ -438,25 +440,9 @@
     divider.style.cssText = 'border-top: 1px solid #333; margin: 10px 0;';
     panel.appendChild(divider);
 
-    // Import toggle button
-    const importToggle = document.createElement('button');
-    importToggle.textContent = '▶ Import from Inventory Setup';
-    importToggle.style.cssText = [
-      'background: none',
-      'border: none',
-      'color: #c8aa6e',
-      'cursor: pointer',
-      'font-size: 11px',
-      'font-weight: 600',
-      'padding: 0',
-      'text-align: left',
-      'width: 100%',
-    ].join(';');
-    panel.appendChild(importToggle);
-
-    // Import section (hidden by default)
+    // Import section (visible by default)
     const importSection = document.createElement('div');
-    importSection.style.cssText = 'display: none; margin-top: 8px;';
+    importSection.style.cssText = 'display: block; margin-top: 8px;';
 
     const importTextarea = document.createElement('textarea');
     importTextarea.placeholder = 'Paste Inventory Setup JSON here…';
@@ -475,11 +461,14 @@
     ].join(';');
     importSection.appendChild(importTextarea);
 
+    // Buttons container — import to active and import to new
+    const importButtons = document.createElement('div');
+    importButtons.style.cssText = 'display:flex; gap:8px;';
+
     const importBtn = document.createElement('button');
     importBtn.textContent = 'Import to active loadout';
     importBtn.style.cssText = [
-      'display: block',
-      'width: 100%',
+      'flex: 1',
       'background: #1d3461',
       'color: #fff',
       'border: 1px solid #4a7fc1',
@@ -490,7 +479,26 @@
       'font-weight: 600',
       'margin-top: 6px',
     ].join(';');
-    importSection.appendChild(importBtn);
+    importButtons.appendChild(importBtn);
+
+    const importNewBtn = document.createElement('button');
+    importNewBtn.textContent = 'Import to new loadout';
+    importNewBtn.title = 'Create a new loadout and import into it';
+    importNewBtn.style.cssText = [
+      'flex: 1',
+      'background: #2b3a0f',
+      'color: #fff',
+      'border: 1px solid #5a7f2b',
+      'border-radius: 5px',
+      'padding: 7px 10px',
+      'cursor: pointer',
+      'font-size: 12px',
+      'font-weight: 600',
+      'margin-top: 6px',
+    ].join(';');
+    importButtons.appendChild(importNewBtn);
+
+    importSection.appendChild(importButtons);
 
     const importStatus = document.createElement('div');
     importStatus.style.cssText = [
@@ -507,13 +515,7 @@
 
     document.body.appendChild(panel);
 
-    // ── Import toggle ────────────────────────────────────────────────────
-
-    importToggle.addEventListener('click', () => {
-      const open = importSection.style.display !== 'none';
-      importSection.style.display = open ? 'none' : 'block';
-      importToggle.textContent = (open ? '▶' : '▼') + ' Import from Inventory Setup';
-    });
+    // Import section is visible by default (no toggle)
 
     // ── Import click handler ─────────────────────────────────────────────
 
@@ -561,6 +563,61 @@
       }
     });
 
+    // Import to new loadout: create a new loadout entry and apply the portable setup
+    importNewBtn.addEventListener('click', async () => {
+      const raw = importTextarea.value.trim();
+      if (!raw) {
+        importStatus.style.color = '#e63946';
+        importStatus.textContent = 'Paste an Inventory Setup JSON first.';
+        return;
+      }
+
+      let portable;
+      try {
+        portable = JSON.parse(raw);
+      } catch {
+        importStatus.style.color = '#e63946';
+        importStatus.textContent = 'Invalid JSON — check your paste.';
+        return;
+      }
+
+      if (!portable.setup || !Array.isArray(portable.setup.eq)) {
+        importStatus.style.color = '#e63946';
+        importStatus.textContent = 'Not a valid Inventory Setup export.';
+        return;
+      }
+
+      importNewBtn.disabled = true;
+      importStatus.style.color = '#aaa';
+      importStatus.textContent = 'Reading DPS calc state…';
+
+      try {
+        const currentState = await readDpsCalcState();
+
+        // create a new loadout slot with a default name and empty equipment
+        const newLoadout = { name: portable.setup.name || `Imported`, equipment: {} };
+        const updatedState = {
+          ...currentState,
+          loadouts: [...(currentState.loadouts || []), newLoadout],
+          selectedLoadout: (currentState.loadouts ? currentState.loadouts.length : 0),
+        };
+
+        // Apply the portable into the new loadout index
+        const applied = applyInventorySetupToState(portable, updatedState);
+        await writeDpsCalcState(applied);
+
+        importStatus.style.color = '#52b788';
+        importStatus.textContent = '✓ Imported into new loadout — reloading…';
+        setTimeout(() => location.reload(), 800);
+      } catch (err) {
+        console.error('[OSRS Inv Setups Importer]', err);
+        importStatus.style.color = '#e63946';
+        importStatus.textContent = err.message || 'Import failed. See console for details.';
+      } finally {
+        importNewBtn.disabled = false;
+      }
+    });
+
     // ── Export click handler ─────────────────────────────────────────────
 
     exportBtn.addEventListener('click', async () => {
@@ -573,6 +630,18 @@
         const loadoutIdx = state.selectedLoadout ?? 0;
         const notes = scrapeDpsStats(loadoutIdx);
         const portable = convertToInventorySetup(state, undefined, notes);
+        // Debug: log the eq array alongside RuneLite eq index -> DPS slot mapping
+        try {
+          const eq = (portable.setup && portable.setup.eq) || [];
+          const pretty = eq.map((item, i) => ({
+            index: i,
+            slot: EQ_INDEX_TO_DPS_SLOT[i] || null,
+            item
+          }));
+          console.debug('[OSRS Inv Setups Exporter] exported eq mapping:', pretty);
+        } catch (err) {
+          console.debug('[OSRS Inv Setups Exporter] failed to pretty-print eq mapping', err);
+        }
         const json = JSON.stringify(portable);
 
         await navigator.clipboard.writeText(json);

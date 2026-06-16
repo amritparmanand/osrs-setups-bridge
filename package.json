@@ -6,7 +6,8 @@
   "scripts": {
     "icons": "node scripts/generate-icons.js",
     "build": "node scripts/build.js",
-    "package": "node scripts/build.js --zip",
+  "package": "node scripts/build.js --zip",
+  "package:firefox": "node scripts/build.js --zip && mv extension.zip dist/extension.xpi || true",
     "clean": "node -e \"require('fs').rmSync('dist', { recursive: true, force: true })\""
   },
   "engines": {
